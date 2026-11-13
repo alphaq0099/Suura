@@ -1086,15 +1086,22 @@ for now-playing integration, and platform branches already present in the sideca
       Linux-only break stops a push instead of waiting for a release.
 - [x] Headless Ubuntu 24.04.5 run at `e048891`: build, smoke (1424) and the self-test pass without `--no-sandbox`; the
       AppImage mounts through FUSE and passes its own self-test; the `.deb` installs with `apt`, writes the expected
-      desktop entry, and its packaged binary passes the self-test as an ordinary user. The box has AppArmor disabled and
-      `apparmor_restrict_unprivileged_userns=0`, so it cannot reproduce a stock 24.04 desktop's user-namespace
-      restriction — the AppImage under that restriction is still open, while the deb ships an AppArmor profile for it.
+      desktop entry, and its packaged binary passes the self-test as an ordinary user. That image had AppArmor disabled
+      and `apparmor_restrict_unprivileged_userns=0`, so the stock 24.04 user-namespace case was still open at the time.
+- [x] Second Ubuntu 24.04.5 run at `aaeb7a6`, with AppArmor enabled and `kernel.apparmor_restrict_unprivileged_userns=1`:
+      the AppImage and the `.deb` each pass 428 self-test checks and start on the box's XFCE X11 session; the deb's
+      post-install script writes `/etc/apparmor.d/suura`, `apparmor_status` lists it, and the deb keeps Chromium's
+      sandbox. The AppImage's `AppRun` probes `unshare -Ur true`, finds the namespace blocked and adds `--no-sandbox`
+      itself, so it starts unsandboxed rather than failing. The same run checked 2× HiDPI with no overflow,
+      close-to-tray through the tray icon, the autostart desktop file, and one in-place AppImage update
+      (0.1.0 → 0.1.1) from a local feed. Details in `docs/release/linux.md`.
 
 ### 15.3 Release
 
-- [ ] Linux hardware pass: GNOME and KDE, X11 and Wayland, 100–200% scaling, HiDPI, audio device switching,
-      10k tracks, sleep/resume, and one AppImage run on a stock Ubuntu 24.04 where unprivileged user namespaces are
-      restricted.
-- [ ] A Linux download on the site with its own checksum, and the FAQ/README platform answers rewritten.
+- [ ] Linux hardware pass: GNOME and KDE, X11 and Wayland, 100–200% scaling, audio device switching, a 10k-track
+      library and sleep/resume. HiDPI at 2×, the stock-24.04 user-namespace case, the tray, autostart and one in-place
+      AppImage update are already covered by the box runs in §15.2; what is left needs a real desk.
+- [ ] Publish the first AppImage and `latest-linux.yml` with `tools/publish-r2.ps1 -Platform linux`, add a Linux
+      download to the site with its own checksum, and rewrite the FAQ/README platform answers.
 - [ ] A Linux signing story (AppImage has no Authenticode equivalent; a `.deb` needs a repo key if it is hosted).
 - [ ] Tag the first Linux release only after Windows 1.0 has shipped.

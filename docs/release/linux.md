@@ -10,7 +10,7 @@ native modules and no Windows-only build step. What is Windows-shaped is the
 *edges*: the engine manifest, the executable bit, the autostart entry, packaging,
 the update channel file and the docs.
 
-## Status: full build on Ubuntu 24.04, 2026-11-11
+## Status: first full build on Ubuntu 24.04, 2026-11-11
 
 Built and tested in a headless cloud box, Ubuntu 24.04.5 (kernel 6.8, Node
 24.21, Electron 44.10.2), cloned at `e048891`:
@@ -53,13 +53,53 @@ What the runs taught us:
 - electron-builder warned that `desktopName` was unset, so a running window was
   not grouped under the launcher icon. `package.json` now sets `suura` and
   `linux.syncDesktopName` is on.
-- The box is not a stock desktop: AppArmor is disabled and
-  `kernel.apparmor_restrict_unprivileged_userns` is 0, so it cannot reproduce
-  Ubuntu 24.04's user-namespace restriction. The `.deb` answers that with an
+- The box is not a stock desktop: AppArmor was disabled and
+  `kernel.apparmor_restrict_unprivileged_userns` was 0, so that run could not
+  answer Ubuntu 24.04's user-namespace restriction. The `.deb` answers it with an
   AppArmor profile (`resources/apparmor-profile`, installed as
-  `/etc/apparmor.d/suura` by its post-install script when AppArmor is enabled).
-  An AppImage has no post-install step, so whether it starts under the
-  restriction is still unverified and belongs to the hardware pass.
+  `/etc/apparmor.d/suura` by its post-install script when AppArmor is enabled);
+  the AppImage case is recorded in the next section.
+
+## Status: stock sandbox, HiDPI and an update cycle, 2026-11-13
+
+Second run on the same Ubuntu 24.04.5 box, at `aaeb7a6`, with the userspace
+`apparmor` package installed and `kernel.apparmor_restrict_unprivileged_userns`
+set to **1** — the stock Ubuntu 24.04 setting the earlier run could not produce.
+
+- `npm run typecheck`, `npm run smoke` (1424 checks) and `npm run build` pass.
+  `npm run package:linux` produces `Suura-0.1.0.AppImage` (129,577,931 B,
+  SHA-256 `48e7e82e3a212a8cf85a42187955f1d3a0ea193567c10d29f78d0f46f4fe6582`)
+  and `Suura-0.1.0.deb` (102,339,928 B, SHA-256
+  `97d9d0a2e604a39363523322639bd6b3b9bb43a0098886f241963084df2043f0`);
+  `latest-linux.yml` names only the AppImage.
+- Both packaged builds pass their own self-test (428 checks,
+  `ALL CHECKS PASSED`, exit 0) and start on the box's real XFCE X11 session.
+- The deb's post-install script writes `/etc/apparmor.d/suura`;
+  `apparmor_status` lists the profile, and the deb starts with Chromium's sandbox
+  intact.
+- The AppImage starts too, but its electron-builder `AppRun` probes
+  `unshare -Ur true`, finds unprivileged user namespaces blocked, and adds
+  `--no-sandbox` itself. It is a working fallback, not a sandbox: on a stock
+  24.04 desktop the AppImage runs unsandboxed. An AppImage has no post-install
+  step, so it cannot install the deb's AppArmor profile; the honest choice is to
+  document the trade-off and point people who need the sandbox at the `.deb`.
+- 2× display scale (`--force-device-scale-factor=2` on a 2400×1600 screen):
+  `devicePixelRatio` 2, 1200×780 CSS pixels, no horizontal overflow, and
+  Settings and Home render normally.
+- Close-to-tray works with the real window manager: the tray item registers as
+  `org.freedesktop.StatusNotifierItem-<pid>-1`, closing the window hides it, the
+  process stays alive, and `Activate` on the item restores the window.
+- The sign-in switch writes `~/.config/autostart/suura.desktop` with
+  `Exec="/opt/Suura/suura"`; turning it off removes the file. The real
+  log-out/log-in step still belongs to a desk.
+- One complete AppImage update from a local feed: a throwaway 0.1.1 build was
+  served as `latest-linux.yml`; the 0.1.0 AppImage found it, downloaded it
+  (100%), replaced itself with `Suura-0.1.1.AppImage`, and the relaunched build
+  reported `version: 0.1.1`.
+- The deb still made no update request with a feed configured: no
+  `app-update.yml`, no `package-type`, and About points at the package manager.
+- Playback was exercised on the box's XFCE session (a 45 s MP3 with embedded
+  art, queue and seek); the box has no audio device, so nothing was heard.
 
 ## Target
 
@@ -217,8 +257,10 @@ install without root.
 - [x] First build on Linux, and the self-test there. The first run found five
       Windows assumptions in the smoke suite and one real handler bug (a `..`
       path was resolved for the allowlist but not before `stat`), all fixed.
-- [ ] Run it on a real desktop session with a sound device, and open the tag
-      editor, the full-window player and the mini player.
+- [ ] Run it on a desk with a sound device, and open the tag editor and the
+      mini player in a real session. Home, Settings and the full-window player
+      were opened on the box's XFCE session on 2026-11-13; the box has no audio
+      device, so nothing was heard.
 - [x] `fpcalc` on Linux: a `.tar.gz` reader beside the ZIP one, and the pinned row. The member is extracted,
       `chmod 0755` applies like any other sidecar, and the smoke test installs a tar.gz asset end to end.
 - [x] Media keys on Wayland: decided. They are not grabbed there, because a
@@ -238,8 +280,10 @@ install without root.
       the icon and categories. Both are built by `npm run package:linux` and by
       the Linux CI job; the `.deb` build has no `publish` config, so it carries no
       update metadata and the app says its updates come from the package manager.
-- [ ] Docs and site: a Linux download with its own SHA-256, the FAQ's "Windows
-      only" answer, and README's platform table.
+- [ ] Docs and site: publish the first AppImage and `latest-linux.yml`
+      (`tools/publish-r2.ps1 -Platform linux`), add a Linux download with its own
+      SHA-256, and rewrite the FAQ's "Windows only" answer and README's platform
+      table.
 - [x] CI: an `ubuntu-latest` job that installs ffmpeg and the Chromium libraries,
       builds, smokes and runs the self-test under Xvfb, packages the AppImage and
       the .deb, checks that `latest-linux.yml` names the AppImage but not the
@@ -248,7 +292,9 @@ install without root.
       runner restricts user namespaces; it is a runner concession, not a shipped
       default.
 - [ ] A Linux hardware pass, mirroring `windows.md`: GNOME/KDE, X11/Wayland,
-      100–200% scaling, HiDPI, audio device switching, a 10k-track library.
+      100–200% scaling, audio device switching, a 10k-track library and
+      sleep/resume. HiDPI at 2×, the stock-24.04 sandbox, the tray, autostart and
+      one AppImage update are already covered by the 2026-11-13 run.
 
 ## Verification checklist for a first build
 
@@ -264,11 +310,12 @@ install without root.
    the desktop file is gone.
 7. Save a track and confirm it lands in `~/Music/Suura`.
 8. Point the feed at a local `npx http-server release` folder and run one update
-   cycle with `latest-linux.yml`.
+   cycle with `latest-linux.yml` (done 2026-11-13: 0.1.0 → 0.1.1, replaced and
+   relaunched).
 9. Install the `.deb` (`sudo apt install ./Suura-<version>.deb`), launch it from
    the menu, and confirm About says updates come through the package manager
    rather than offering a check.
 10. Run the AppImage on a stock Ubuntu 24.04 (where unprivileged user namespaces
-    are restricted) and record whether it starts without `--no-sandbox`. The deb
-    installs an AppArmor profile; an AppImage has no post-install step, so this
-    is the one sandbox case a headless box cannot answer.
+    are restricted). Recorded 2026-11-13: its `AppRun` adds `--no-sandbox` itself
+    when `unshare -Ur true` fails, so it starts unsandboxed; the deb's AppArmor
+    profile keeps its sandbox.
