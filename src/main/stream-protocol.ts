@@ -12,6 +12,13 @@ import { STREAM_SCHEME, parseStreamUrl } from '@shared/stream-url'
  */
 export function installStreamProtocolHandler(deps: { proxy: RemoteStreamProxy; log: Logger }): void {
   protocol.handle(STREAM_SCHEME, async (request) => {
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      return new Response('Method not allowed.', {
+        status: 405,
+        headers: { Allow: 'GET, HEAD' }
+      })
+    }
+
     const parsed = parseStreamUrl(request.url)
     if (!parsed) {
       return new Response('Malformed stream request.', { status: 400 })

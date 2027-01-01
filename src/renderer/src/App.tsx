@@ -119,6 +119,7 @@ export function App() {
   const [crashReports, setCrashReports] = useState<CrashReportsStatus | null>(null)
   const [engineStatus, setEngineStatus] = useState<EngineStatus | null>(null)
   const [engineLoading, setEngineLoading] = useState(false)
+  const engineAttemptedRef = useRef(false)
   const [sidecarProgress, setSidecarProgress] = useState<SidecarProgress | null>(null)
   const [sidecarInstalling, setSidecarInstalling] = useState(false)
   const [sidecarNote, setSidecarNote] = useState<string | null>(null)
@@ -126,6 +127,7 @@ export function App() {
   const [updateStatus, setUpdateStatus] = useState<UpdateStatus | null>(null)
   const [replayGainStatus, setReplayGainStatus] = useState<ReplayGainStatus | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [dismissedSettingsError, setDismissedSettingsError] = useState<string | null>(null)
   /**
    * The imported list whose tracks are playing, if any.
    *
@@ -650,7 +652,8 @@ export function App() {
   // probe too because they offer the engine download where the need appears.
   useEffect(() => {
     if (view !== 'settings' && view !== 'online' && view !== 'search') return
-    if (engineStatus || engineLoading) return
+    if (engineStatus || engineLoading || engineAttemptedRef.current) return
+    engineAttemptedRef.current = true
     void refreshEngine()
   }, [view, engineStatus, engineLoading, refreshEngine])
 
@@ -1544,6 +1547,7 @@ export function App() {
           isLoading={player.isLoading}
           buffering={player.buffering}
           reconnecting={player.reconnecting}
+          error={player.error}
           positionMs={player.positionMs}
           durationMs={player.durationMs}
           readPositionMs={player.readPositionMs}
@@ -1587,6 +1591,58 @@ export function App() {
           </div>
         </div>
       ) : null}
+
+      {/* Views that do not take an error prop (YouTube/Saved, Playlists, Queue,
+          Search) still need global action and settings failures to be visible
+          and dismissable instead of disappearing silently. */}
+      {(() => {
+        const visibleSettingsError =
+          settingsError && settingsError !== dismissedSettingsError ? settingsError : null
+        const bannerText = actionError ?? visibleSettingsError
+        if (!bannerText || view === 'home' || view === 'library' || view === 'settings') return null
+        return (
+          <div
+            role="alert"
+            style={{
+              position: 'fixed',
+              bottom: 84,
+              right: 20,
+              zIndex: 100,
+              display: 'flex',
+              alignItems: 'center',
+              gap: 10,
+              maxWidth: 420,
+              padding: '10px 14px',
+              borderRadius: 10,
+              background: 'var(--bg-elevated, #22232c)',
+              border: '1px solid var(--danger, #d9534f)',
+              color: 'var(--fg, #f4f4f6)',
+              boxShadow: '0 8px 24px rgba(0,0,0,0.35)'
+            }}
+          >
+            <span style={{ fontSize: 13 }}>{bannerText}</span>
+            <button
+              type="button"
+              onClick={() => {
+                if (actionError) setActionError(null)
+                else if (settingsError) setDismissedSettingsError(settingsError)
+              }}
+              aria-label="Dismiss error"
+              style={{
+                background: 'transparent',
+                border: 'none',
+                color: 'inherit',
+                cursor: 'pointer',
+                fontSize: 16,
+                lineHeight: 1,
+                padding: 2
+              }}
+            >
+              ×
+            </button>
+          </div>
+        )
+      })()}
 
       {/* One listener covers every text field in the app, dialogs included. */}
       <TextFieldMenuHost />

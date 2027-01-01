@@ -49,6 +49,8 @@ export interface NowPlayingViewProps {
   buffering: boolean
   /** True while an interrupted stream is being retried. */
   reconnecting: boolean
+  /** Playback failure for the active track, when one occurred. */
+  error?: string | null
   positionMs: number
   durationMs: number
   /**
@@ -119,6 +121,7 @@ export function NowPlayingView(props: NowPlayingViewProps) {
     isLoading,
     buffering,
     reconnecting,
+    error,
     positionMs,
     durationMs,
     readPositionMs,
@@ -348,14 +351,16 @@ export function NowPlayingView(props: NowPlayingViewProps) {
         >
           <ChevronDownIcon size={22} />
         </button>
-        <span className="np-context">
+        <span className="np-context" role={error ? 'alert' : undefined}>
           {reconnecting
             ? 'Reconnecting…'
-            : buffering
-              ? 'Buffering…'
-              : hasQueue
-                ? `Playing from the queue · ${queueIndex + 1} of ${queue.length}`
-                : 'Nothing queued'}
+            : error
+              ? error
+              : buffering
+                ? 'Buffering…'
+                : hasQueue
+                  ? `Playing from the queue · ${queueIndex + 1} of ${queue.length}`
+                  : 'Nothing queued'}
         </span>
       </header>
 

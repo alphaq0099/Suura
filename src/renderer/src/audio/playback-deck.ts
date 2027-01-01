@@ -66,8 +66,9 @@ export class PlaybackDeck {
    * element keeps the value instead.
    */
   setVolume(value: number): void {
+    const safe = Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : 0
     for (const slot of this.slots) {
-      if (!slot.chain.setVolume(value)) slot.element.volume = value
+      if (!slot.chain.setVolume(safe)) slot.element.volume = safe
     }
   }
 

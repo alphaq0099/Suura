@@ -1118,6 +1118,12 @@ export class TrackRepository {
       .run(keeperId, duplicateId)
     this.db
       .prepare(
+        `INSERT OR IGNORE INTO track_lyrics (track_id, source, language, synced, text, offset_ms, fetched_at, origin)
+         SELECT ?, source, language, synced, text, offset_ms, fetched_at, origin FROM track_lyrics WHERE track_id = ?`
+      )
+      .run(keeperId, duplicateId)
+    this.db
+      .prepare(
         `UPDATE playlists SET updated_at = ?
          WHERE id IN (SELECT playlist_id FROM playlist_items WHERE track_id = ?)`
       )
@@ -1134,7 +1140,7 @@ export class TrackRepository {
            added_at = MIN(added_at, (SELECT added_at FROM tracks WHERE id = ?)),
            origin_kind = COALESCE(origin_kind, (SELECT origin_kind FROM tracks WHERE id = ?)),
            origin_id = COALESCE(origin_id, (SELECT origin_id FROM tracks WHERE id = ?)),
-           artwork_key = COALESCE(artwork_key, (SELECT artwork_key FROM tracks WHERE id = ?)),
+           artwork_key = COALESCE(NULLIF(artwork_key, ''), (SELECT NULLIF(artwork_key, '') FROM tracks WHERE id = ?), artwork_key),
            updated_at = ?
          WHERE id = ?`
       )

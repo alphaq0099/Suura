@@ -1,5 +1,5 @@
 import { createReadStream } from 'node:fs'
-import { stat } from 'node:fs/promises'
+import { realpath, stat } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { Readable } from 'node:stream'
 import { protocol } from 'electron'
@@ -23,6 +23,13 @@ export interface MediaProtocolDeps {
  */
 export function installMediaProtocolHandler(deps: MediaProtocolDeps): void {
   protocol.handle(MEDIA_SCHEME, async (request) => {
+    if (request.method !== 'GET' && request.method !== 'HEAD') {
+      return new Response('Method not allowed.', {
+        status: 405,
+        headers: { Allow: 'GET, HEAD' }
+      })
+    }
+
     const parsed = parseMediaUrl(request.url)
     if (!parsed) {
       return new Response('Malformed media request.', { status: 400 })
@@ -31,10 +38,21 @@ export function installMediaProtocolHandler(deps: MediaProtocolDeps): void {
     // Canonicalise once, then use the same string for the allowlist, `stat` and
     // the read. A URL may still contain `..`, and on Unix `stat` resolves each
     // segment in turn: `sub/../song.flac` fails when `sub` does not exist, even
-    // though the file it names does.
-    const filePath = resolve(parsed.path)
+    // though the file it names does. Resolving symlinks blocks escapes out of
+    // an allowed library folder.
+    const initialPath = resolve(parsed.path)
+    if (!deps.isPathAllowed(initialPath)) {
+      deps.log.warn('blocked media request outside the library', { filePath: initialPath })
+      return new Response('Forbidden.', { status: 403 })
+    }
+    let filePath = initialPath
+    try {
+      filePath = await realpath(initialPath)
+    } catch {
+      return new Response('Not found.', { status: 404 })
+    }
     if (!deps.isPathAllowed(filePath)) {
-      deps.log.warn('blocked media request outside the library', { filePath })
+      deps.log.warn('blocked media symlink escaping the library', { filePath })
       return new Response('Forbidden.', { status: 403 })
     }
 

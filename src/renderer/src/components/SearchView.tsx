@@ -20,6 +20,7 @@ import type {
 } from '@shared/types'
 import { youtubeWatchUrl } from '@shared/youtube'
 import { canPrefetchSearchMatch } from '@shared/search'
+import { isDownloadInFlight } from '@shared/downloads'
 import { formatCount, formatDuration } from '@shared/format'
 import { api, messageOf } from '../api'
 import type { DownloadState, UseDownloadsResult } from '../hooks/useDownloads'
@@ -1529,11 +1530,7 @@ function DiscoverRow(props: {
   const channelName = row.kind === 'youtube' ? channelNameOf(row.result) : null
   const artist = row.kind === 'youtube' ? channelName : (row.track.artist ?? 'Unknown artist')
   const duration = row.kind === 'youtube' ? row.result.durationMs : row.track.durationMs
-  const savingActive =
-    savingState !== undefined &&
-    savingState.status !== 'saved' &&
-    savingState.status !== 'failed' &&
-    savingState.status !== 'cancelled'
+  const savingActive = isDownloadInFlight(savingState?.status)
   const artTrack = row.kind === 'youtube' ? artworkTrack(row.result) : row.track
   const meta = [artist, duration !== null ? formatDuration(duration) : null]
     .filter(Boolean)

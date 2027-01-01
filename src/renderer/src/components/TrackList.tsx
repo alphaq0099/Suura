@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { DENSITY_ROW_HEIGHT } from '@shared/appearance'
 import type { DownloadStatus, LibraryClickAction, SortDirection, Track, TrackSortField } from '@shared/types'
+import { isDownloadInFlight } from '@shared/downloads'
 import { formatDuration } from '@shared/format'
 import { useRowReorder } from '../hooks/useRowReorder'
 import { ArtworkImage } from './ArtworkImage'
@@ -544,11 +545,7 @@ export function TrackList(props: TrackListProps) {
               const isStream = track.sourceKind === 'youtube' && track.sourceId !== null
               const rowSaved = isStream && (isSaved?.(track) ?? false)
               const saving = isStream ? saveState?.(track) : undefined
-              const savingActive =
-                saving !== undefined &&
-                saving.status !== 'saved' &&
-                saving.status !== 'failed' &&
-                saving.status !== 'cancelled'
+              const savingActive = isDownloadInFlight(saving?.status)
               const rowClass = [
                 'track-row',
                 isCurrent ? 'current' : '',

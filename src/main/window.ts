@@ -1,5 +1,5 @@
 import { join } from 'node:path'
-import { BrowserWindow, nativeTheme, shell } from 'electron'
+import { app, BrowserWindow, nativeTheme, shell } from 'electron'
 import type { Logger } from '@core/logging/logger'
 import type { CrashReporter } from './crash-reports'
 
@@ -110,8 +110,8 @@ export function createMainWindow(log: Logger, options: MainWindowOptions = {}): 
   })
   window.webContents.session.setPermissionCheckHandler(() => false)
 
-  // electron-vite sets this in dev; production loads the built HTML.
-  const devServerUrl = process.env['ELECTRON_RENDERER_URL']
+  // electron-vite sets this in dev; packaged builds must always load local HTML.
+  const devServerUrl = !app.isPackaged ? process.env['ELECTRON_RENDERER_URL'] : undefined
   if (devServerUrl) {
     log.info('loading renderer from dev server', { devServerUrl })
     void window.loadURL(devServerUrl)

@@ -113,16 +113,29 @@ export function openDatabase(file: string): SqlDatabase {
     },
 
     transaction<T>(fn: () => T): T {
-      // SQLite has no nested transactions; an inner transaction joins the outer one.
+      // Nested transactions use SAVEPOINTs so an inner failure caught by the
+      // outer caller rolls back cleanly instead of committing partial writes.
       if (transactionDepth > 0) {
+        const savepoint = `sp_${transactionDepth}`
+        db.exec(`SAVEPOINT ${savepoint}`)
         transactionDepth += 1
         try {
-          return fn()
+          const result = fn()
+          db.exec(`RELEASE SAVEPOINT ${savepoint}`)
+          return result
+        } catch (error) {
+          try {
+            db.exec(`ROLLBACK TO SAVEPOINT ${savepoint}`)
+            db.exec(`RELEASE SAVEPOINT ${savepoint}`)
+          } catch {
+            // Outer transaction may already have aborted.
+          }
+          throw error
         } finally {
           transactionDepth -= 1
         }
       }
-      db.exec('BEGIN')
+      db.exec('BEGIN IMMEDIATE')
       transactionDepth += 1
       try {
         const result = fn()
