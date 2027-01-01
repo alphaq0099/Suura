@@ -142,9 +142,23 @@ export class PoTokenProvider {
       throw new Error('Enable the PO Token provider before starting it.')
     }
 
+    const startWork = this.startInternal(engine)
+    this.starting = startWork
+    try {
+      return await startWork
+    } finally {
+      if (this.starting === startWork) this.starting = null
+    }
+  }
+
+  private async startInternal(engine: EngineSettings): Promise<PoTokenStatus> {
+    this.stopping = false
     const providerUrl =
       normalizePoTokenProviderUrl(engine.poTokenProviderUrl) ?? DEFAULT_PO_TOKEN_PROVIDER_URL
     if (await this.isReachable(providerUrl)) return this.status()
+    if (this.stopping) {
+      throw new Error('The PO Token provider was stopped before it started.')
+    }
     if (this.child) return this.status()
 
     const commandLine = engine.poTokenProviderCommand?.trim() ?? ''
@@ -164,23 +178,15 @@ export class PoTokenProvider {
 
     this.lastError = null
     this.stderrTail = ''
-    this.stopping = false
-
-    const work = this.launch(command, args, providerUrl)
-    this.starting = work
-    try {
-      return await work
-    } finally {
-      this.starting = null
-    }
+    return this.launch(command, args, providerUrl)
   }
 
   /** Stops the process this app started; an external server is left alone. */
   async stop(): Promise<PoTokenStatus> {
+    this.stopping = true
     const child = this.child
     this.child = null
     if (child) {
-      this.stopping = true
       const exited = new Promise<void>((resolve) => child.once('close', () => resolve()))
       killTree(child)
       await Promise.race([exited, delay(STOP_WAIT_MS)])
@@ -204,10 +210,10 @@ export class PoTokenProvider {
 
   /** Synchronous cleanup for app shutdown, where the event loop is closing. */
   dispose(): void {
+    this.stopping = true
     const child = this.child
     this.child = null
     if (child) {
-      this.stopping = true
       killTree(child)
     }
   }
@@ -261,17 +267,21 @@ export class PoTokenProvider {
     this.child = child
     this.deps.log.debug('PO Token provider process started', { pid: child.pid ?? null })
     child.stdout?.on('data', (chunk: Buffer) => {
+      if (this.child !== child) return
       this.stderrTail = (this.stderrTail + chunk.toString('utf8')).slice(-MAX_LOG_TAIL)
     })
     child.stderr?.on('data', (chunk: Buffer) => {
+      if (this.child !== child) return
       this.stderrTail = (this.stderrTail + chunk.toString('utf8')).slice(-MAX_LOG_TAIL)
     })
     child.on('error', (error) => {
-      this.lastError = `Could not start the PO Token provider: ${error.message}`
-      if (this.child === child) this.child = null
+      if (this.child !== child) return
+      this.child = null
+      if (!this.stopping) this.lastError = `Could not start the PO Token provider: ${error.message}`
     })
     child.on('close', (code) => {
-      if (this.child === child) this.child = null
+      if (this.child !== child) return
+      this.child = null
       if (this.stopping) return
       if (code !== 0) {
         const tail = this.stderrTail.trim()

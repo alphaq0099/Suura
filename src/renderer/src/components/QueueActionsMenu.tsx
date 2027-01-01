@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { AddTracksOutcome, Playlist, RepeatMode } from '@shared/types'
+import type { AddTracksOutcome, DownloadStatus, Playlist, RepeatMode } from '@shared/types'
+import { isDownloadInFlight } from '@shared/downloads'
 import { formatCount } from '@shared/format'
 import type { QueueTrack } from '@shared/queue'
 import type { UseDownloadsResult } from '../hooks/useDownloads'
@@ -45,13 +46,8 @@ const REPEAT_MODES: ReadonlyArray<{ mode: RepeatMode; label: string }> = [
   { mode: 'one', label: 'One' }
 ]
 
-function activeDownload(status: string | undefined): boolean {
-  return (
-    status === 'queued' ||
-    status === 'downloading' ||
-    status === 'finishing' ||
-    status === 'indexing'
-  )
+function activeDownload(status: DownloadStatus | undefined): boolean {
+  return isDownloadInFlight(status)
 }
 
 /**

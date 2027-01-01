@@ -1,4 +1,5 @@
-import { copyFile, mkdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { copyFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { atomicReplaceFile } from '@core/fs/atomic'
 import { join } from 'node:path'
 import type { Logger } from '@core/logging/logger'
 import type { YtDlpRollbackStatus } from '@shared/types'
@@ -60,14 +61,9 @@ async function readRecord(dir: string): Promise<RollbackRecord> {
 
 async function writeRecord(dir: string, record: RollbackRecord): Promise<void> {
   const target = join(dir, LKG_META_NAME)
-  const temporary = `${target}.tmp`
+  const temporary = `${target}.${process.pid}.${Date.now()}.tmp`
   await writeFile(temporary, JSON.stringify(record, null, 2), 'utf8')
-  try {
-    await rename(temporary, target)
-  } catch {
-    await rm(target, { force: true })
-    await rename(temporary, target)
-  }
+  await atomicReplaceFile(temporary, target)
 }
 
 /** True when the managed binary itself is the one being updated. */
@@ -94,14 +90,9 @@ export async function saveLastKnownGood(
 ): Promise<YtDlpRollbackStatus> {
   await mkdir(dir, { recursive: true })
   const target = join(dir, LKG_BINARY_NAME)
-  const temporary = `${target}.tmp`
+  const temporary = `${target}.${process.pid}.${Date.now()}.tmp`
   await copyFile(binary, temporary)
-  try {
-    await rename(temporary, target)
-  } catch {
-    await rm(target, { force: true })
-    await rename(temporary, target)
-  }
+  await atomicReplaceFile(temporary, target)
   const previous = await readRecord(dir)
   const at = now()
   await writeRecord(dir, {
@@ -155,19 +146,14 @@ export async function restoreLastKnownGood(
     return { restored: false, version: null }
   }
 
-  const temporary = `${targetBinary}.restore`
+  const temporary = `${targetBinary}.${process.pid}.${Date.now()}.restore`
   await copyFile(source, temporary)
-  try {
-    await rename(temporary, targetBinary)
-  } catch {
-    await rm(targetBinary, { force: true })
-    await rename(temporary, targetBinary)
-  }
-  await rm(source, { force: true })
+  await atomicReplaceFile(temporary, targetBinary)
 
   const record = await readRecord(dir)
   record.lastRestoredAt = now()
   await writeRecord(dir, record)
+  await rm(source, { force: true })
   return { restored: true, version: record.versionLabel }
 }
 

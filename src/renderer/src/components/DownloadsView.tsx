@@ -7,6 +7,7 @@ import type {
   DownloadStatus,
   Track
 } from '@shared/types'
+import { isDownloadActive } from '@shared/downloads'
 import { formatBytes } from '@shared/format'
 import { api, messageOf } from '../api'
 import type { UseDownloadsResult } from '../hooks/useDownloads'
@@ -53,7 +54,7 @@ interface DownloadRow {
 }
 
 function isActive(status: DownloadStatus): boolean {
-  return status === 'queued' || status === 'downloading' || status === 'paused' || status === 'finishing' || status === 'indexing'
+  return isDownloadActive(status)
 }
 
 function statusLabel(row: DownloadRow): string {

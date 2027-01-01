@@ -8,6 +8,7 @@ import type {
   SidecarProgress,
   Track
 } from '@shared/types'
+import { isDownloadInFlight } from '@shared/downloads'
 import { formatCount, formatDuration } from '@shared/format'
 import { YOUTUBE_QUEUE_SOURCE, tagQueueTracks } from '@shared/queue'
 import { onlineEntryToTrack, onlinePlaylistArtworkTrack, onlinePlaylistItemToTrack } from '@shared/online'
@@ -969,11 +970,7 @@ export function OnlineView(props: OnlineViewProps) {
             const isSaved = saved.has(entry.videoId)
             const artistName = entry.artist && entry.channel && entry.artist !== entry.channel ? entry.artist : null
             const channelName = entry.channel ?? entry.artist ?? 'Unknown channel'
-            const savingActive =
-              saving !== undefined &&
-              saving.status !== 'saved' &&
-              saving.status !== 'failed' &&
-              saving.status !== 'cancelled'
+            const savingActive = isDownloadInFlight(saving?.status)
             const savingLabel =
               saving?.status === 'queued'
                 ? 'Queued'
@@ -1200,8 +1197,7 @@ function OnlineContextMenu(props: {
     onClose
   } = props
   const containerRef = useRef<HTMLDivElement | null>(null)
-  const savingActive =
-    saving !== undefined && saving !== 'saved' && saving !== 'failed' && saving !== 'cancelled'
+  const savingActive = isDownloadInFlight(saving)
 
   useEffect(() => {
     const onPointerDown = (event: PointerEvent): void => {

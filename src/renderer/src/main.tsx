@@ -19,6 +19,7 @@ import type {
 } from '@shared/types'
 import '@fontsource-variable/inter'
 import { App } from './App'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import './styles.css'
 
 // Paint the last palette before React and the settings IPC round-trip. Without
@@ -67,6 +68,8 @@ if (!container) {
 
 createRoot(container).render(
   <StrictMode>
-    <App />
+    <ErrorBoundary>
+      <App />
+    </ErrorBoundary>
   </StrictMode>
 )

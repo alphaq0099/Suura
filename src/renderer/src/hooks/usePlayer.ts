@@ -543,6 +543,9 @@ export function usePlayer(options: UsePlayerOptions): UsePlayerResult {
         await element.play()
       } catch (cause) {
         if (token !== loadTokenRef.current) return
+        // Pausing, stopping or switching tracks interrupts `element.play()` with
+        // AbortError. That is user intent, not a playback failure.
+        if (cause instanceof DOMException && cause.name === 'AbortError') return
         lastFailureRef.current = messageOf(cause)
         const blocked = cause instanceof DOMException && cause.name === 'NotAllowedError'
         // A resolve is also part of the stream: if the network is down it fails
@@ -1001,14 +1004,23 @@ export function usePlayer(options: UsePlayerOptions): UsePlayerResult {
 
     if (remaining.length === 0) {
       wantsPlayRef.current = false
+      loadTokenRef.current += 1
       resetRecovery()
       hasStartedRef.current = false
+      currentTrackRef.current = null
+      resumeRef.current = null
+      resumePlayRef.current = false
+      lastPositionRef.current = 0
+      lastFailureRef.current = null
       preloadTokenRef.current += 1
       preloadedRef.current = null
       deck().pause()
       deck().clearInactive()
       setEntries([])
       setIndex(-1)
+      setError(null)
+      setPositionMs(0)
+      setDurationMs(0)
       setIsPlaying(false)
       setIsLoading(false)
       return
@@ -1079,8 +1091,14 @@ export function usePlayer(options: UsePlayerOptions): UsePlayerResult {
 
   const clearQueue = useCallback((): void => {
     wantsPlayRef.current = false
+    loadTokenRef.current += 1
     resetRecovery()
     hasStartedRef.current = false
+    currentTrackRef.current = null
+    resumeRef.current = null
+    resumePlayRef.current = false
+    lastPositionRef.current = 0
+    lastFailureRef.current = null
     preloadTokenRef.current += 1
     preloadedRef.current = null
     deck().pause()
@@ -1088,6 +1106,9 @@ export function usePlayer(options: UsePlayerOptions): UsePlayerResult {
     originRef.current = null
     setEntries([])
     setIndex(-1)
+    setError(null)
+    setPositionMs(0)
+    setDurationMs(0)
     setIsPlaying(false)
     setIsLoading(false)
   }, [deck, resetRecovery])
@@ -1151,8 +1172,11 @@ export function usePlayer(options: UsePlayerOptions): UsePlayerResult {
   const stop = useCallback((): void => {
     const element = audio()
     wantsPlayRef.current = false
+    loadTokenRef.current += 1
     resetRecovery()
     hasStartedRef.current = false
+    setIsLoading(false)
+    setIsPlaying(false)
     element.pause()
     element.currentTime = 0
     lastPositionRef.current = 0

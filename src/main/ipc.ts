@@ -1,5 +1,5 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, net, shell } from 'electron'
-import { statSync } from 'node:fs'
+import { realpathSync, statSync } from 'node:fs'
 import { writeFile, readFile } from 'node:fs/promises'
 import { extname, join } from 'node:path'
 import {
@@ -96,7 +96,8 @@ import {
   isSupportedCookieBrowser,
   isYouTubeVideoId,
   normalizeCookieBrowserProfile,
-  normalizeCookiesFile
+  normalizeCookiesFile,
+  normalizePoTokenProviderUrl
 } from '@shared/youtube'
 import type { AppContainer } from './services/container'
 import { listAllTracks } from './all-tracks'
@@ -140,24 +141,32 @@ function toTrackId(value: unknown): number {
  * from a local-only button, and a mixed selection should fetch what it can
  * instead of failing the whole request on a row it could never write.
  */
+const MAX_BATCH_IDS = 5_000
+
 function toBatchTrackIds(value: unknown): number[] {
   if (!Array.isArray(value)) throw new Error('Malformed track selection.')
   const ids: number[] = []
   for (const entry of value) {
     if (typeof entry === 'number' && Number.isInteger(entry) && entry > 0) ids.push(entry)
+    if (ids.length >= MAX_BATCH_IDS) break
   }
-  if (ids.length === 0) throw new Error('Choose at least one track to fetch lyrics for.')
+  if (ids.length === 0) throw new Error('Choose at least one track.')
   return ids
 }
 
 function toBatchItemIds(value: unknown): string[] {
-  if (!Array.isArray(value)) throw new Error('Malformed lyrics selection.')
-  return value.filter((entry): entry is string => typeof entry === 'string' && entry.length > 0)
+  if (!Array.isArray(value)) throw new Error('Malformed batch selection.')
+  const out: string[] = []
+  for (const entry of value) {
+    if (typeof entry === 'string' && entry.length > 0) out.push(entry)
+    if (out.length >= MAX_BATCH_IDS) break
+  }
+  return out
 }
 
 function toBatchJobId(value: unknown): string {
   if (typeof value !== 'string' || value.length === 0 || value.length > 100) {
-    throw new Error('Malformed lyrics batch.')
+    throw new Error('Malformed batch id.')
   }
   return value
 }
@@ -498,7 +507,10 @@ export function sanitizeSettingsPatch(input: unknown): DeepPartial<AppSettings> 
       retention.cacheMaxAgeDays = Math.round(clamp(source.cacheMaxAgeDays, 1, 3650))
     }
     if (typeof source.downloadFolder === 'string' || source.downloadFolder === null) {
-      retention.downloadFolder = source.downloadFolder === null ? null : normalizePath(source.downloadFolder)
+      retention.downloadFolder =
+        source.downloadFolder === null || source.downloadFolder.trim().length === 0
+          ? null
+          : normalizePath(source.downloadFolder)
     }
     if (typeof source.qualityTier === 'string' && QUALITY_TIERS.includes(source.qualityTier as QualityTier)) {
       retention.qualityTier = source.qualityTier as QualityTier
@@ -513,12 +525,15 @@ export function sanitizeSettingsPatch(input: unknown): DeepPartial<AppSettings> 
     const engine: DeepPartial<EngineSettings> = {}
     const source = input.engine
     if (typeof source.binDir === 'string' || source.binDir === null) {
-      engine.binDir = source.binDir === null ? null : normalizePath(source.binDir)
+      engine.binDir =
+        source.binDir === null || source.binDir.trim().length === 0
+          ? null
+          : normalizePath(source.binDir)
     }
     if (typeof source.autoUpdate === 'boolean') engine.autoUpdate = source.autoUpdate
     if (typeof source.prefetchNext === 'boolean') engine.prefetchNext = source.prefetchNext
     if (typeof source.downloadConcurrency === 'number' && Number.isFinite(source.downloadConcurrency)) {
-      engine.downloadConcurrency = Math.round(clamp(source.downloadConcurrency, 1, 8))
+      engine.downloadConcurrency = Math.round(clamp(source.downloadConcurrency, 1, 4))
     }
     if (source.cookiesFromBrowser === null) {
       engine.cookiesFromBrowser = null
@@ -544,7 +559,8 @@ export function sanitizeSettingsPatch(input: unknown): DeepPartial<AppSettings> 
       engine.poTokenEnabled = source.poTokenEnabled
     }
     if (typeof source.poTokenProviderUrl === 'string') {
-      engine.poTokenProviderUrl = source.poTokenProviderUrl.trim().slice(0, 2048)
+      const normalized = normalizePoTokenProviderUrl(source.poTokenProviderUrl.trim().slice(0, 2048))
+      if (normalized) engine.poTokenProviderUrl = normalized
     }
     if (source.poTokenProviderCommand === null) {
       engine.poTokenProviderCommand = null
@@ -919,7 +935,49 @@ export function registerIpcHandlers(container: AppContainer): void {
     if (typeof target !== 'string' || target.trim().length === 0) {
       throw new Error('Invalid path.')
     }
-    const failure = await shell.openPath(target)
+    const resolved = normalizePath(target)
+    const current = settings.get()
+    const allowedRoots = [
+      container.paths.userData,
+      container.paths.logs,
+      container.paths.cache,
+      container.paths.downloads,
+      container.paths.backups,
+      container.paths.crashes,
+      container.paths.engine,
+      ...current.libraryFolders,
+      ...(current.retention.downloadFolder ? [current.retention.downloadFolder] : []),
+      ...(current.engine.binDir ? [current.engine.binDir] : [])
+    ].map(normalizePath)
+    const isAllowed = (candidate: string): boolean => {
+      const key = process.platform === 'win32' ? candidate.toLowerCase() : candidate
+      return allowedRoots.some((root) => {
+        const rootKey = process.platform === 'win32' ? root.toLowerCase() : root
+        const prefix =
+          rootKey.endsWith('\\') || rootKey.endsWith('/')
+            ? rootKey
+            : `${rootKey}${process.platform === 'win32' ? '\\' : '/'}`
+        return key === rootKey || key.startsWith(prefix)
+      })
+    }
+    if (!isAllowed(resolved)) {
+      throw new Error('Opening this location is not allowed.')
+    }
+    let realTarget: string
+    let isDir = false
+    try {
+      realTarget = normalizePath(realpathSync(resolved))
+      isDir = statSync(realTarget).isDirectory()
+    } catch {
+      throw new Error('Folder not found.')
+    }
+    if (!isAllowed(realTarget)) {
+      throw new Error('Opening this location is not allowed.')
+    }
+    if (!isDir) {
+      throw new Error('Only folders can be opened.')
+    }
+    const failure = await shell.openPath(realTarget)
     if (failure) throw new Error(failure)
   })
 

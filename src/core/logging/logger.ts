@@ -98,19 +98,23 @@ export function serializeDetails(details: unknown): string {
 
 class FileLogger implements Logger {
   private readonly file: string | undefined
+  private readonly levelName: LogLevel
   private readonly minLevel: number
   private readonly toConsole: boolean
   private readonly maxBytes: number
-  private rotateChecked = false
+  private readonly rotateState: { writes: number }
 
   constructor(
     private readonly scope: string,
-    options: LoggerOptions
+    options: LoggerOptions,
+    rotateState?: { writes: number }
   ) {
     this.file = options.file
-    this.minLevel = LEVEL_ORDER[options.level ?? 'info']
+    this.levelName = options.level ?? 'info'
+    this.minLevel = LEVEL_ORDER[this.levelName]
     this.toConsole = options.console ?? true
     this.maxBytes = options.maxBytes ?? 5 * 1024 * 1024
+    this.rotateState = rotateState ?? { writes: 0 }
     if (this.file) {
       try {
         mkdirSync(dirname(this.file), { recursive: true })
@@ -136,10 +140,14 @@ class FileLogger implements Logger {
     }
   }
 
-  /** Rotates once per process at most once past the threshold, keeping one previous file. */
+  /** Checks file size on startup and periodically thereafter, keeping one previous file. */
   private maybeRotate(): void {
-    if (this.rotateChecked || !this.file) return
-    this.rotateChecked = true
+    if (!this.file) return
+    if (this.rotateState.writes > 0 && this.rotateState.writes < 100) {
+      this.rotateState.writes += 1
+      return
+    }
+    this.rotateState.writes = 1
     try {
       if (statSync(this.file).size > this.maxBytes) {
         renameSync(this.file, `${this.file}.1`)
@@ -166,12 +174,16 @@ class FileLogger implements Logger {
   }
 
   child(scope: string): Logger {
-    return new FileLogger(`${this.scope}:${scope}`, {
-      file: this.file,
-      level: 'debug',
-      console: this.toConsole,
-      maxBytes: this.maxBytes
-    })
+    return new FileLogger(
+      `${this.scope}:${scope}`,
+      {
+        file: this.file,
+        level: this.levelName,
+        console: this.toConsole,
+        maxBytes: this.maxBytes
+      },
+      this.rotateState
+    )
   }
 }
 

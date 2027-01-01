@@ -1,6 +1,6 @@
-import { readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { mkdirSync } from 'node:fs'
+import { atomicReplaceFileSync } from '../fs/atomic'
 import {
   ARTWORK_SIZES,
   HERO_SLIDE_SECONDS_MAX,
@@ -54,6 +54,7 @@ export function mergeSettings(base: AppSettings, patch: DeepPartial<AppSettings>
   const merge = (target: Record<string, unknown>, source: Record<string, unknown>): Record<string, unknown> => {
     const result: Record<string, unknown> = { ...target }
     for (const [key, value] of Object.entries(source)) {
+      if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue
       if (value === undefined) continue
       const current = result[key]
       if (isPlainObject(value) && isPlainObject(current)) {
@@ -150,8 +151,8 @@ export class SettingsService {
   update(patch: DeepPartial<AppSettings>): AppSettings {
     const next = mergeSettings(this.current, patch)
     if (JSON.stringify(next) === JSON.stringify(this.current)) return this.current
+    if (!this.write(next)) return this.current
     this.current = next
-    this.write(next)
     for (const listener of this.listeners) {
       try {
         listener(next)
@@ -172,9 +173,13 @@ export class SettingsService {
     let storedEngine: Record<string, unknown> | null = null
     try {
       const raw = readFileSync(this.file, 'utf8')
-      const parsed = JSON.parse(raw) as DeepPartial<AppSettings>
+      const parsed: unknown = JSON.parse(raw)
+      if (!isPlainObject(parsed)) {
+        this.log.warn('config root is not an object, falling back to defaults')
+        return structuredClone(DEFAULT_SETTINGS)
+      }
       storedEngine = isPlainObject(parsed.engine) ? parsed.engine : null
-      settings = mergeSettings(DEFAULT_SETTINGS, parsed)
+      settings = mergeSettings(DEFAULT_SETTINGS, parsed as DeepPartial<AppSettings>)
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code
       if (code !== 'ENOENT') {
@@ -215,15 +220,16 @@ export class SettingsService {
     // The old surface value described the CSS blur as "frosted", but it is an
     // accent tint rather than an album-art frost. Accept the old spelling from
     // config files written by an earlier build and normalise it on read.
-    const storedSurface = (settings.visuals as { surface?: unknown }).surface
+    const rawVisuals = isPlainObject(settings.visuals) ? settings.visuals : {}
+    const storedSurface = (rawVisuals as { surface?: unknown }).surface
     if (storedSurface === 'frosted') {
-      settings = { ...settings, visuals: { ...settings.visuals, surface: 'accented' } }
+      settings = { ...settings, visuals: { ...DEFAULT_SETTINGS.visuals, ...(rawVisuals as Partial<AppSettings['visuals']>), surface: 'accented' } }
     }
 
     // Keep the newer appearance values in their declared ranges even if the
     // config was edited by hand. Missing keys inherit the defaults, so configs
     // written before these settings existed keep opening normally.
-    const storedVisuals = (settings.visuals ?? {}) as Partial<AppSettings['visuals']>
+    const storedVisuals = (isPlainObject(settings.visuals) ? settings.visuals : {}) as Partial<AppSettings['visuals']>
     settings = {
       ...settings,
       visuals: {
@@ -262,7 +268,7 @@ export class SettingsService {
 
     // A hand-edited config is still input from outside the type system. Keep the
     // reliability controls in a shape the UI and argument builders can trust.
-    const engine = settings.engine
+    const engine = isPlainObject(settings.engine) ? settings.engine : DEFAULT_SETTINGS.engine
     const interaction = isPlainObject(settings.interaction)
       ? (settings.interaction as Partial<AppSettings['interaction']>)
       : DEFAULT_SETTINGS.interaction
@@ -325,15 +331,22 @@ export class SettingsService {
     return settings
   }
 
-  /** Write to a temp file then rename, so a crash mid-write cannot corrupt config. */
-  private write(settings: AppSettings): void {
+  /** Write to a unique temp file then swap atomically, so a crash mid-write cannot corrupt config. */
+  private write(settings: AppSettings): boolean {
+    const temp = `${this.file}.${process.pid}.${Date.now()}.tmp`
     try {
       mkdirSync(dirname(this.file), { recursive: true })
-      const temp = `${this.file}.tmp`
       writeFileSync(temp, `${JSON.stringify(settings, null, 2)}\n`, 'utf8')
-      renameSync(temp, this.file)
+      atomicReplaceFileSync(temp, this.file)
+      return true
     } catch (error) {
+      try {
+        rmSync(temp, { force: true })
+      } catch {
+        // Temp file may not have been created yet.
+      }
       this.log.error('failed to persist settings', error)
+      return false
     }
   }
 }

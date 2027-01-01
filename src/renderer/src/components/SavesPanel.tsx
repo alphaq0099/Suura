@@ -1,3 +1,4 @@
+import { isDownloadActive } from '@shared/downloads'
 import { formatBytes } from '@shared/format'
 import type { SaveItem, UseDownloadsResult } from '../hooks/useDownloads'
 import {
@@ -19,13 +20,7 @@ export interface SavesPanelProps {
 }
 
 function isActive(item: SaveItem): boolean {
-  return (
-    item.status === 'queued' ||
-    item.status === 'downloading' ||
-    item.status === 'paused' ||
-    item.status === 'finishing' ||
-    item.status === 'indexing'
-  )
+  return isDownloadActive(item.status)
 }
 
 function statusText(item: SaveItem): string {

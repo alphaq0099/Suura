@@ -4,13 +4,13 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
-  renameSync,
   rmSync,
   statSync,
   writeFileSync
 } from 'node:fs'
 import { join } from 'node:path'
 import type { AppPaths } from '@shared/types'
+import { atomicReplaceFileSync } from '../fs/atomic'
 import type { Logger } from '../logging/logger'
 import { inspectDatabaseFile, type SqlDatabase } from './driver'
 import { latestVersion } from './schema'
@@ -329,14 +329,7 @@ export function stageRestore(input: {
 }
 
 function replaceFile(source: string, destination: string): void {
-  try {
-    renameSync(source, destination)
-  } catch (error) {
-    const code = (error as NodeJS.ErrnoException).code
-    if (code !== 'EEXIST' && code !== 'EPERM') throw error
-    rmSync(destination, { force: true })
-    renameSync(source, destination)
-  }
+  atomicReplaceFileSync(source, destination)
 }
 
 function writePreRestoreBundle(paths: AppPaths, sourceDatabase: string, sourceConfig: string, now: Date): void {

@@ -246,7 +246,7 @@ export function createContainer(options: CreateContainerOptions = {}): AppContai
     managedDir: paths.engine,
     log: log.child('engine-status')
   })
-  scheduleEngineAutoUpdate({ settings, ytDlp, log: log.child('yt-dlp-update') })
+  const stopAutoUpdate = scheduleEngineAutoUpdate({ settings, ytDlp, log: log.child('yt-dlp-update') })
 
   // The update feed is a setting, so the service reads it live. It ships with
   // the public feed; clearing it makes the service dormant and says so in About.
@@ -549,9 +549,9 @@ export function createContainer(options: CreateContainerOptions = {}): AppContai
       unwatchBackupRetention()
       unwatchAutostart()
       unwatchPoToken()
+      stopAutoUpdate()
       updates.dispose()
       app.removeListener('child-process-gone', onChildProcessGone)
-      crashes.dispose()
       sidecars.cancel()
       poToken.dispose()
       replayGain.dispose()
@@ -559,6 +559,7 @@ export function createContainer(options: CreateContainerOptions = {}): AppContai
       streamCache.dispose()
       watcher.stop()
       database.close()
+      crashes.dispose()
       log.info('shutdown complete')
     }
   }
@@ -579,15 +580,17 @@ function scheduleEngineAutoUpdate(deps: {
   settings: SettingsService
   ytDlp: YtDlpClient
   log: Logger
-}): void {
-  if (process.env.PLAYER_SKIP_ENGINE_UPDATE === '1') return
+}): () => void {
+  if (process.env.PLAYER_SKIP_ENGINE_UPDATE === '1') return () => undefined
   const engine = deps.settings.get().engine
-  if (!engine.autoUpdate) return
+  if (!engine.autoUpdate) return () => undefined
 
   const last = typeof engine.lastUpdateCheckAt === 'number' ? engine.lastUpdateCheckAt : 0
-  if (Date.now() - last < AUTO_UPDATE_INTERVAL_MS) return
+  if (Date.now() - last < AUTO_UPDATE_INTERVAL_MS) return () => undefined
 
+  let disposed = false
   const timer = setTimeout(() => {
+    if (disposed) return
     // The switch or the timestamp may have changed while the timer waited.
     const current = deps.settings.get().engine
     const checkedAt = typeof current.lastUpdateCheckAt === 'number' ? current.lastUpdateCheckAt : 0
@@ -598,10 +601,15 @@ function scheduleEngineAutoUpdate(deps: {
       .then((message) => deps.log.info('yt-dlp is current', { message: message.slice(-1000) }))
       .catch((error) => deps.log.warn('yt-dlp could not update itself', error))
       .finally(() => {
+        if (disposed) return
         // Record the attempt even on failure. Otherwise a binary that cannot
         // self-update would be retried on every single launch.
         deps.settings.update({ engine: { lastUpdateCheckAt: Date.now() } })
       })
   }, AUTO_UPDATE_DELAY_MS)
   timer.unref?.()
+  return () => {
+    disposed = true
+    clearTimeout(timer)
+  }
 }
