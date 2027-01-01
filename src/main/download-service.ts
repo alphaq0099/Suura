@@ -341,6 +341,9 @@ export class DownloadService {
     for (const job of this.queue.splice(0)) {
       job.reject(new Error('Saving was cancelled because the app is closing.'))
     }
+    // Paused temp dirs are not yet persisted to SQLite, and the startup janitor
+    // sweeps all UUID folders under `paths.downloads`; clean them here to avoid
+    // claiming cross-restart resume that is not implemented yet.
     for (const paused of this.paused.values()) this.removeTemp(paused.tempDir)
     this.paused.clear()
     this.pendingResume.clear()
@@ -458,7 +461,7 @@ export class DownloadService {
 
       const key = localContentKey(target)
       let trackId = repo.existingFileState([key]).get(key)?.id ?? null
-      if (trackId === null) trackId = await this.waitForRow(key)
+      if (trackId === null) trackId = await this.waitForRow(key, signal)
 
       if (trackId === null) {
         throw new Error(
@@ -549,10 +552,12 @@ export class DownloadService {
    * `scanWhenIdle` queues a rescan when one is running, so the row is coming —
    * this only has to outlast a large first scan, not re-scan anything itself.
    */
-  private async waitForRow(key: string): Promise<number | null> {
+  private async waitForRow(key: string, signal: AbortSignal): Promise<number | null> {
     const deadline = Date.now() + INDEX_WAIT_MS
     while (Date.now() < deadline) {
+      if (signal.aborted || this.abort.signal.aborted) return null
       await new Promise((resolve) => setTimeout(resolve, INDEX_POLL_MS))
+      if (signal.aborted || this.abort.signal.aborted) return null
       const state = this.deps.repo.existingFileState([key]).get(key)
       if (state) return state.id
     }

@@ -132,7 +132,12 @@ function start(): void {
       })
 
       if (!HEADLESS) {
-        tray = await installTray({ window, log: appContainer.log.child('tray') })
+        const installedTray = await installTray({ window, log: appContainer.log.child('tray') })
+        if (quitting) {
+          installedTray?.destroy()
+          return
+        }
+        tray = installedTray
         window.on('close', (event) => {
           if (quitting || !tray) return
           if (!appContainer.settings.get().desktop.closeToTray) return

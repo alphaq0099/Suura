@@ -67,7 +67,7 @@ export function normalizeUpdateFeedUrl(value: unknown): string | null {
   if (parsed.protocol !== 'https:' && !(parsed.protocol === 'http:' && loopback)) return null
   if (parsed.username || parsed.password) return null
 
-  const path = parsed.pathname.replace(/\/+$/, '').replace(/\/(latest|beta)\.yml$/i, '')
+  const path = parsed.pathname.replace(/\/+$/, '').replace(/\/(latest|beta)(-linux)?\.yml$/i, '')
   parsed.pathname = path.length === 0 ? '/' : path
   parsed.search = ''
   parsed.hash = ''

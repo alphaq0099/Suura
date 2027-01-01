@@ -153,8 +153,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
  * Deliberately not `DEFAULT_SETTINGS`: resetting a preference should never
  * forget the folders someone chose. Library folders are the media allowlist,
  * and the engine/download folders plus the provider command are locations, not
- * tastes. The last engine update timestamp is operational state too, so it
- * stays put.
+ * tastes. Credentials and update channel (`engine.cookiesFile`,
+ * `metadata.acoustidKey`, `update`) are likewise kept so a casual reset does
+ * not disconnect API keys, cookie exports or the update feed. The last engine
+ * update timestamp is operational state too, so it stays put.
  */
 export const DEFAULT_PREFERENCE_PATCH: DeepPartial<AppSettings> = {
   volume: DEFAULT_SETTINGS.volume,

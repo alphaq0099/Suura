@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto'
-import { chmod, mkdir, open, readFile, rename, rm, stat, writeFile } from 'node:fs/promises'
+import { chmod, mkdir, open, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { atomicReplaceFile } from '@core/fs/atomic'
 import type { Logger } from '@core/logging/logger'
 import type { SidecarId, SidecarProgress, SidecarState } from '@shared/types'
 import { SIDECAR_ASSETS, type SidecarAsset } from './manifest'
@@ -95,22 +96,13 @@ async function readRecord(dir: string): Promise<InstallRecord> {
 
 async function writeRecord(dir: string, record: InstallRecord): Promise<void> {
   const target = join(dir, RECORD_FILE)
-  const temporary = `${target}.tmp`
+  const temporary = `${target}.${process.pid}.${Date.now()}.tmp`
   await writeFile(temporary, JSON.stringify(record, null, 2), 'utf8')
-  await replaceFile(temporary, target)
+  await atomicReplaceFile(temporary, target)
 }
 
 async function replaceFile(temporary: string, target: string): Promise<void> {
-  try {
-    await rename(temporary, target)
-  } catch (error) {
-    // Windows refuses to rename over an existing file, and may briefly lock it
-    // after an antivirus scan. A second attempt after removing the old file is
-    // enough; the caller still has the verified bytes in `temporary`.
-    if (!(error instanceof Error)) throw error
-    await rm(target, { force: true })
-    await rename(temporary, target)
-  }
+  await atomicReplaceFile(temporary, target)
 }
 
 /** True when the recorded pinned version is actually on disk at its size. */

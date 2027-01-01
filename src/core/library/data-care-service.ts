@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { opendir, stat, unlink } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import { isAudioFile } from '@shared/mime'
 import type { DuplicateMergeOutcome, DuplicateReport, RelocateReport } from '@shared/types'
 import type { Logger } from '../logging/logger'
+import { normalizePath } from './content-key'
 import type { TrackRepository } from './track-repository'
 
 const HASH_CONCURRENCY = 4
@@ -74,9 +75,27 @@ export class DataCareService {
     let fileErrors = 0
     let mergedGroups = 0
     const now = Date.now()
+    const allowedRoots = this.repo.listLibraryFolders().map((folder) => {
+      const normalized = normalizePath(folder)
+      return process.platform === 'win32' ? normalized.toLowerCase() : normalized
+    })
+    const isInsideLibrary = (target: string): boolean => {
+      if (allowedRoots.length === 0) return false
+      const normalized = normalizePath(target)
+      const key = process.platform === 'win32' ? normalized.toLowerCase() : normalized
+      return allowedRoots.some((root) => {
+        const prefix = root.endsWith(sep) ? root : `${root}${sep}`
+        return key.startsWith(prefix)
+      })
+    }
     for (const group of groups) {
       const keeper = [...group.tracks].sort((a, b) => a.addedAt - b.addedAt || a.id - b.id)[0]
       if (!keeper) continue
+      const keeperKey = keeper.filePath
+        ? process.platform === 'win32'
+          ? normalizePath(keeper.filePath).toLowerCase()
+          : normalizePath(keeper.filePath)
+        : null
       const duplicates = group.tracks.filter((track) => track.id !== keeper.id)
       removed += this.repo.mergeDuplicates(
         keeper.id,
@@ -85,6 +104,19 @@ export class DataCareService {
       )
       for (const duplicate of duplicates) {
         if (!duplicate.filePath) continue
+        const dupKey =
+          process.platform === 'win32'
+            ? normalizePath(duplicate.filePath).toLowerCase()
+            : normalizePath(duplicate.filePath)
+        if (keeperKey !== null && dupKey === keeperKey) continue
+        if (!isInsideLibrary(duplicate.filePath)) {
+          fileErrors += 1
+          this.log.warn('refused to delete duplicate outside library folders', {
+            trackId: duplicate.id,
+            filePath: duplicate.filePath
+          })
+          continue
+        }
         try {
           await unlink(duplicate.filePath)
           filesRemoved += 1

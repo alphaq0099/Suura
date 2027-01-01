@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import {
   createWriteStream,
   existsSync,
@@ -136,10 +137,10 @@ export class StreamCache {
   /** Creates the directory, reconciles rows with disk and starts the janitor. */
   init(): void {
     if (this.initialized) return
-    this.initialized = true
     mkdirSync(this.root, { recursive: true })
     this.reconcile()
     this.prune()
+    this.initialized = true
     this.janitor = setInterval(() => {
       try {
         this.prune()
@@ -151,6 +152,7 @@ export class StreamCache {
   }
 
   dispose(): void {
+    this.epoch += 1
     this.abort.abort()
     for (const controller of this.controllers.values()) controller.abort()
     this.controllers.clear()
@@ -167,7 +169,8 @@ export class StreamCache {
   }
 
   list(limit = 200): CacheEntry[] {
-    const count = Math.min(1000, Math.max(1, Math.round(limit)))
+    const safeLimit = Number.isFinite(limit) ? limit : 200
+    const count = Math.min(1000, Math.max(1, Math.round(safeLimit)))
     return this.db
       .prepare(
         `SELECT ${COLUMNS} FROM cache_entries
@@ -331,6 +334,12 @@ export class StreamCache {
    * the space was freed.
    */
   remove(videoId: string): boolean {
+    const active = this.controllers.get(videoId)
+    if (active) {
+      active.abort()
+      this.controllers.delete(videoId)
+      this.jobs.delete(videoId)
+    }
     const entry = this.get(videoId)
     if (!entry) return false
     const path = this.storedPath(videoId)
@@ -352,13 +361,15 @@ export class StreamCache {
     const signal = AbortSignal.any([this.abort.signal, controller.signal])
 
     const extension = extensionForAudioMime(source.mimeType)
-    const partial = join(this.root, `${videoId}.${extension}.part`)
+    const partial = join(this.root, `${videoId}.${extension}.${process.pid}.${randomUUID()}.part`)
     const final = join(this.root, `${videoId}.${extension}`)
 
     try {
       mkdirSync(this.root, { recursive: true })
       const free = await (this.deps.freeBytes ?? freeBytesFor)(this.root)
-      const needed = (source.sizeHint ?? 0) + CACHE_FREE_RESERVE_BYTES
+      const rawHint = source.sizeHint ?? 0
+      const sizeHint = Number.isFinite(rawHint) && rawHint > 0 ? rawHint : 0
+      const needed = sizeHint + CACHE_FREE_RESERVE_BYTES
       if (free !== null && free < needed) {
         this.deps.log.info('cache skipped: not enough free space', {
           videoId,
@@ -387,9 +398,8 @@ export class StreamCache {
         createWriteStream(partial, { flags: 'w' })
       )
 
-      // `clear` ran while the response was streaming. The bytes on disk belong
-      // to a cache generation the user asked to discard.
-      if (epoch !== this.epoch) {
+      // `clear`, `remove` or `dispose` ran while the response was streaming.
+      if (signal.aborted || epoch !== this.epoch) {
         rmSync(partial, { force: true })
         return null
       }
@@ -485,7 +495,8 @@ export class StreamCache {
   }
 
   private enforceAge(): void {
-    const days = Math.max(1, this.deps.settings.get().retention.cacheMaxAgeDays)
+    const rawDays = this.deps.settings.get().retention.cacheMaxAgeDays
+    const days = Number.isFinite(rawDays) ? Math.max(1, rawDays) : 30
     const cutoff = this.now() - days * 24 * 60 * 60_000
     const rows = this.db
       .prepare(
@@ -527,7 +538,9 @@ export class StreamCache {
   }
 
   private budgetBytes(): number {
-    return Math.max(0, this.deps.settings.get().retention.cacheBudgetMb) * 1024 * 1024
+    const raw = this.deps.settings.get().retention.cacheBudgetMb
+    const mb = Number.isFinite(raw) ? Math.max(0, raw) : 0
+    return mb * 1024 * 1024
   }
 
   private sourceFor(videoId: string, filePath: string, mimeType: string): ResolvedSource {

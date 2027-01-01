@@ -33,7 +33,7 @@ Alternatives rejected **for now**, not forever:
 1. **Android will require rewriting the UI layer.** Electron has no Android target. This was already assumed in `ROADMAP.md` §7/M8: the engine layer gets replaced there anyway (yt-dlp is Python and cannot run on Android).
 2. **`node:sqlite` is marked experimental** by Node. It emits an `ExperimentalWarning` and its API may change.
 3. **Bundle size** — an Electron app ships Chromium. Roughly 150 MB installed versus ~15 MB for Tauri.
-4. **`sandbox: false`** on the renderer, because the preload bundle is CommonJS. Flagged as an M7 hardening item.
+4. **Renderer sandbox enabled** (`sandbox: true`, `contextIsolation: true`, `nodeIntegration: false` in `src/main/window.ts`). Earlier M0.5 drafts used `sandbox: false`; preload now uses `webUtils.getPathForFile` so sandboxing is on and asserted by `npm run selftest`.
 
 ### Mitigations that are already in the code
 

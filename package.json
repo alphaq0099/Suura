@@ -21,6 +21,7 @@
     "typecheck": "npm run typecheck:node && npm run typecheck:web",
     "typecheck:node": "tsc -p tsconfig.node.json --noEmit",
     "typecheck:web": "tsc -p tsconfig.web.json --noEmit",
+    "ratchet": "node tools/ratchet.mjs",
     "smoke": "tsx --tsconfig tsconfig.node.json tools/smoke.ts",
     "runtime:check": "electron tools/runtime-check.cjs",
     "selftest": "electron . --selftest",
