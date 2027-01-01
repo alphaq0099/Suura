@@ -26,6 +26,16 @@ Play the music you already own and the YouTube links you paste in — one librar
 
 </div>
 
+<br />
+
+<p align="center">
+  <img src="./site/media/home.webp" alt="Suura Home view with album shelves, collection stats, and active playback bar" width="100%" />
+</p>
+
+| Library | Now Playing | Synced Lyrics |
+| :---: | :---: | :---: |
+| <img src="./site/media/library.webp" alt="Suura Library view with indexed local tracks" width="100%" /> | <img src="./site/media/now-playing.webp" alt="Suura full-window Now Playing view" width="100%" /> | <img src="./site/media/lyrics.webp" alt="Suura synced .lrc lyrics panel" width="100%" /> |
+
 ---
 
 ## Why Suura?
